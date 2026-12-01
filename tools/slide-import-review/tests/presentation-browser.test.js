@@ -217,6 +217,7 @@ test('styled file input keeps the real onchange load path executable', async () 
   await elements.get('zip-input').onchange({ target: { files: [opened] } });
   assert.equal(received, opened);
   assert.equal(elements.get('empty-start').hidden, true);
+  assert.equal(elements.get('review-controls').hidden, false);
   assert.equal(elements.get('review-shell').hidden, false);
   assert.equal(elements.get('batch').textContent, 'Presentation browser test');
 });
