@@ -105,6 +105,7 @@ button{transition:background-color .15s ease,border-color .15s ease,box-shadow .
 .review-sticky{position:sticky;top:0;z-index:20;background:var(--canvas);box-shadow:0 4px 10px rgba(16,24,40,.08)}
 .review-sticky .top{position:relative;top:auto}
 #review-controls{padding:0 20px 1px}
+#proposed-import{scroll-margin-top:calc(var(--review-sticky-height, 10.5rem) + 12px)}
 @media(min-width:1201px){.queue,.source-panel{top:calc(var(--review-sticky-height, 10.5rem) + 12px);max-height:calc(100vh - var(--review-sticky-height, 10.5rem) - 24px)}}
 @media(max-width:600px){#review-controls{padding:0 12px 1px}}
 @media(max-width:700px){.coverage-gallery-grid{grid-template-columns:1fr;max-height:calc(100vh - 210px)}.coverage-viewer{padding:8px}.coverage-viewer-toolbar{justify-content:center}.coverage-viewer-toolbar strong{width:100%;text-align:center}}

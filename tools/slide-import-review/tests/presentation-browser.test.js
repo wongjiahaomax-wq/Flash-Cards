@@ -117,6 +117,7 @@ globalThis.__presentationTest = {
   refsHtml,
   questionCard,
   wireCurrent,
+  moveCase,
   loadFile,
   current() { return { bundle, index, visibleCases, selectedSourcePath }; }
 };
@@ -220,6 +221,31 @@ test('styled file input keeps the real onchange load path executable', async () 
   assert.equal(elements.get('review-controls').hidden, false);
   assert.equal(elements.get('review-shell').hidden, false);
   assert.equal(elements.get('batch').textContent, 'Presentation browser test');
+});
+
+test('changing Cases scrolls Proposed import below the pinned header without scrolling same-Case edits', async () => {
+  const { harness, elements } = loadHarness();
+  const bundle = makeBundle();
+  bundle.manifest.cases.push({ ...bundle.manifest.cases[0], id: 'case-2', title: 'Second Case' });
+  bundle.manifest.questionPrompts.push({ id: 'prompt-2', promptMd: 'Second prompt' });
+  bundle.manifest.caseQuestions.push({ ...bundle.manifest.caseQuestions[0], id: 'question-2', caseId: 'case-2', questionPromptId: 'prompt-2' });
+  const secondReview = structuredClone(bundle.reviewMap.cases[0]);
+  secondReview.caseId = 'case-2';
+  secondReview.questions = secondReview.questions.map(question => ({ ...question, caseQuestionId: 'question-2' }));
+  bundle.reviewMap.cases.push(secondReview);
+  harness.setBundle(bundle);
+  harness.setLoadResources(async () => new Map());
+
+  const scrollCalls = [];
+  elements.set('proposed-import', makeElement({ scrollIntoView: options => scrollCalls.push(options) }));
+  await harness.renderCurrent();
+  await harness.renderCurrent();
+  assert.equal(scrollCalls.length, 1, 'rerendering the current Case must keep the current scroll position');
+
+  await harness.moveCase(1);
+  assert.equal(scrollCalls.length, 2);
+  assert.equal(scrollCalls[1].block, 'start');
+  assert.equal(scrollCalls[1].behavior, 'smooth');
 });
 
 test('gallery follows sourceFiles and page order despite shuffled multi-source coverage; read-only navigation preserves approval', async () => {
