@@ -450,8 +450,21 @@
   .tag-cell { min-width: 0; }
   .empty-state { margin-top: 1rem; padding: 1rem; border: 1px dashed #d0d5dd; border-radius: 8px; }
   .pagination { display: grid; justify-items: center; gap: 0.55rem; margin-top: 1rem; } .pagination-controls { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; width: 100%; } .pagination-button { display: inline-flex; width: 90px; box-sizing: border-box; align-items: center; justify-content: center; text-align: center; } .pagination-button.is-disabled { border-color: #e4e7ec; background: #f8fafc; color: #98a2b3; cursor: not-allowed; } .page-numbers { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.25rem; } .page-number { display: inline-flex; width: 2.5rem; height: 2.5rem; box-sizing: border-box; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; color: #344054; text-decoration: none; } .page-number:hover, .page-number:focus-visible { border-color: #cdd6e3; background: #f8fafc; } .page-number.current { border-color: #172033; background: #172033; color: #fff; font-weight: 700; } .pagination-ellipsis { display: inline-flex; width: 2.5rem; height: 2.5rem; align-items: center; justify-content: center; color: #667085; } .page-status { color: #667085; font-size: 0.9rem; }
-  /* Leave room for a readable Case column beyond the other tracks and gaps. */
-  @container case-list (width < 62rem) {
+  @container case-list (37rem <= width < 62rem) {
+    .table-header, .table-row {
+      grid-template-columns: minmax(0, 1fr) minmax(7.25rem, 0.95fr) minmax(3.75rem, 0.55fr) minmax(4.75rem, 0.65fr) repeat(2, 4.5rem) 3.25rem;
+      column-gap: 0.375rem;
+    }
+    .table-header, .table-row { overflow-wrap: anywhere; }
+    .table-header { letter-spacing: 0; }
+    .case-heading, .case-cell { gap: 0.25rem; }
+    .case-heading input, .case-select { margin-inline: 0; }
+    .case-title-line { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+    .case-date { white-space: normal; }
+    .open-link { font-size: 0.8rem; }
+  }
+
+  @container case-list (width < 37rem) {
     .table-header { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
     .table-header > span:last-child { display: none; }
     .table-row { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
