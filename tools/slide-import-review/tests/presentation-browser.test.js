@@ -16,6 +16,7 @@ function makeElement(overrides = {}) {
     style: {},
     classList: { add() {}, remove() {}, toggle() {} },
     setAttribute() {},
+    replaceChildren() { this.innerHTML = ''; this.textContent = ''; },
     scrollIntoView() {},
     querySelector() { return null; },
     querySelectorAll() { return []; },
@@ -167,6 +168,7 @@ globalThis.__presentationTest = {
     rejectUnresolvedQuestion() {},
     detectImageType: () => null,
     sha256Hex: async () => 'test-fingerprint',
+    readBlobArrayBuffer: blob => blob.arrayBuffer(),
     PRODUCTION_LIMITS: { maxImageBytes: 10_000_000 },
     persistedStateMatches: () => false,
     createAutosaveCoordinator: () => ({ flush: async () => true, active: null }),
@@ -214,8 +216,20 @@ test('styled file input keeps the real onchange load path executable', async () 
   harness.setRender(async () => {});
   const opened = { name: 'bundle-review.zip', arrayBuffer: async () => new ArrayBuffer(0) };
   let received = null;
+  let resolveFingerprint;
+  let fingerprintStarted;
+  const started = new Promise(resolve => { fingerprintStarted = resolve; });
+  context.sha256Hex = async () => {
+    fingerprintStarted();
+    return await new Promise(resolve => { resolveFingerprint = resolve; });
+  };
   context.loadReviewBundle = async input => { received = input; return makeBundle({ sourceIds: ['source-1'] }); };
-  await elements.get('zip-input').onchange({ target: { files: [opened] } });
+  const loading = elements.get('zip-input').onchange({ target: { files: [opened] } });
+  await started;
+  assert.equal(elements.get('review-controls').hidden, true);
+  assert.equal(elements.get('review-shell').hidden, true);
+  resolveFingerprint('test-fingerprint');
+  await loading;
   assert.equal(received, opened);
   assert.equal(elements.get('empty-start').hidden, true);
   assert.equal(elements.get('review-controls').hidden, false);

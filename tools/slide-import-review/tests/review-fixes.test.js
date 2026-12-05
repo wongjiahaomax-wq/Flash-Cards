@@ -109,7 +109,9 @@ test('browser reviewer skips rejected children during Case approval and fingerpr
   const source = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   assert.equal((source.match(/review\.reviewStatus\s*===\s*'rejected'\)\s*continue;/g) ?? []).length, 2);
   assert.match(source, /async function fingerprintFile\(input\)/);
-  assert.match(source, /sha256Hex\(new Uint8Array\(await input\.arrayBuffer\(\)\)\)/);
+  assert.match(source, /fingerprintOnMainThread = async \(\) => sha256Hex\(new Uint8Array\(await readBlobArrayBuffer\(input\)\)\)/);
+  assert.match(source, /worker\.postMessage\(input\)/);
+  assert.match(source, /Do not expose editing or finalization controls until saves can be fingerprint-bound/);
   assert.match(source, /persistedStateMatches\(saved, bundle\.reviewMap\.bundleId, bundleFingerprint\)/);
   assert.ok((source.match(/blocking\(review\.warnings\)/g) ?? []).length >= 4);
   assert.match(source, /Saving before opening next bundle/);
