@@ -489,7 +489,22 @@ async function blobRange(blob, start, end) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end > blob.size) {
     throw new ReviewBundleError('ZIP entry range is outside the source archive.');
   }
-  return new Uint8Array(await blob.slice(start, end).arrayBuffer());
+  return new Uint8Array(await readBlobArrayBuffer(blob.slice(start, end)));
+}
+
+export async function readBlobArrayBuffer(blob) {
+  try {
+    return await blob.arrayBuffer();
+  } catch (error) {
+    if (error?.name !== 'NotReadableError' || typeof FileReader === 'undefined') throw error;
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error ?? error);
+      reader.onabort = () => reject(reader.error ?? error);
+      try { reader.readAsArrayBuffer(blob); } catch (readError) { reject(readError); }
+    });
+  }
 }
 
 function parseZipIndex(blob, raw, tail) {

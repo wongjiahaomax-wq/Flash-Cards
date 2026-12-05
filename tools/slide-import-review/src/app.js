@@ -1,7 +1,7 @@
 import {
   ReviewBundleError, loadReviewBundle, exportReviewedBundle, finalizeBundle,
   resolveUnresolvedQuestion, rejectUnresolvedQuestion, detectImageType,
-  sha256Hex, PRODUCTION_LIMITS, persistedStateMatches
+  sha256Hex, PRODUCTION_LIMITS, persistedStateMatches, readBlobArrayBuffer
 } from './core.js';
 import { createAutosaveCoordinator } from './autosave.js';
 import { trimResourceUrlCache } from './resource-cache.js';
@@ -205,10 +205,29 @@ async function flushPendingSave() { while (saveTimer || saveInFlight || (bundleF
 async function restoreSaved(saved) { if (!persistedStateMatches(saved, bundle.reviewMap.bundleId, bundleFingerprint)) return false; bundle.manifest = saved.manifest; bundle.reviewMap = saved.reviewMap; for (const [path, buffer] of saved.mediaOverrides ?? []) bundle.files.set(path, new Uint8Array(buffer)); rebuildIndexes(); dirty = false; dirtyBeforeFingerprint = false; editRevision = saved.revision ?? editRevision; lastSavedRevision = editRevision; return true; }
 
 async function fingerprintFile(input) {
-  if (typeof Worker === 'undefined' || !(input instanceof Blob)) return sha256Hex(new Uint8Array(await input.arrayBuffer()));
+  const fingerprintOnMainThread = async () => sha256Hex(new Uint8Array(await readBlobArrayBuffer(input)));
+  if (typeof Worker === 'undefined' || !(input instanceof Blob)) return fingerprintOnMainThread();
   const code = `self.onmessage=async e=>{try{const b=new Uint8Array(await e.data.arrayBuffer());const d=await crypto.subtle.digest('SHA-256',b);self.postMessage([...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join(''));}catch(x){self.postMessage({error:String(x)});}};`;
   const workerUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), worker = new Worker(workerUrl);
-  return await new Promise((resolve, reject) => { worker.onmessage = event => { worker.terminate(); URL.revokeObjectURL(workerUrl); event.data?.error ? reject(new Error(event.data.error)) : resolve(event.data); }; worker.onerror = error => { worker.terminate(); URL.revokeObjectURL(workerUrl); reject(error); }; worker.postMessage(input); });
+  return await new Promise((resolve, reject) => {
+    let finished = false;
+    const cleanup = () => { worker.terminate(); URL.revokeObjectURL(workerUrl); };
+    const fallback = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      fingerprintOnMainThread().then(resolve, reject);
+    };
+    worker.onmessage = event => {
+      if (event.data?.error) { fallback(); return; }
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve(event.data);
+    };
+    worker.onerror = event => { event.preventDefault?.(); fallback(); };
+    try { worker.postMessage(input); } catch { fallback(); }
+  });
 }
 
 function refsHtml(refs) { if (!refs?.length) return '<span class="muted">No source reference</span>'; const bundleSourceIds = bundle?.reviewMap?.sourceFiles?.map(item => item.sourceId).filter(Boolean) ?? []; const multipleSources = new Set([...bundleSourceIds, ...refs.map(ref => ref.sourceId)]).size > 1; return refs.flatMap(ref => ref.pages.map(page => { const coverage = indexes.coverage.get(`${ref.sourceId}:${page}`), label = multipleSources ? `${ref.sourceId} p.${page}` : `p.${page}`; return coverage?.previewPath && fileStore().has(coverage.previewPath) ? `<button class="link-button source-ref" data-source-path="${esc(coverage.previewPath)}">${esc(label)}</button>` : `<span>${esc(label)}</span>`; })).join(', '); }
@@ -827,7 +846,96 @@ function enterCoverage() {
 }
 
 
-async function loadFile(input) { clearErrors(); if (!input) return; if (operationGuard.active) { statusText(operationGuard.active.label); showErrors('Review operation in progress', ['Wait for the current backup or Import ZIP to finish before opening another bundle.']); return; } if (bundle && dirtyBeforeFingerprint) { showErrors('Finish checking saved review before switching bundles', ['Your edits are still waiting for exact source fingerprint verification.']); return; } if (bundle && dirty) { try { statusText('Saving before opening next bundle…'); if (!await flushPendingSave()) { showErrors('Cannot switch bundles', ['The latest review edits are not saved.']); return; } } catch (error) { showErrors('Cannot switch bundles', [errorText(error)]); return; } } const generation = ++loadGeneration; closeViewer(); stopGallery(); clearCropDrag(); cropSession = null; operationGuard.cancel(); releaseResources(); bundle = null; indexes = null; bundleFingerprint = null; renderedCaseId = null; dirty = false; dirtyBeforeFingerprint = false; editRevision = 0; lastSavedRevision = 0; statusText('Opening bundle…'); try { const loaded = await loadReviewBundle(input); if (generation !== loadGeneration) return; bundle = loaded; rebuildIndexes(); filter = $('filter').value; refreshQueue(); coverageMode = false; coverageView = 'list'; galleryScroll = 0; $('empty-start').hidden = true; $('review-controls').hidden = false; $('review-shell').hidden = false; $('batch').textContent = loaded.reviewMap.batchName; $('batch-warning').innerHTML = loaded.reviewMap.batchWarnings?.length ? `<div class="error-card"><strong>Batch warnings</strong>${warningHtml(loaded.reviewMap.batchWarnings)}</div>` : ''; const saved = await getSaved(loaded.reviewMap.bundleId); if (generation !== loadGeneration) return; if (saved) statusText('Checking saved review…'); else { await renderCurrent(); statusText('Checking saved review…'); } const fingerprint = await fingerprintFile(input); if (generation !== loadGeneration) return; bundleFingerprint = fingerprint; const matchingSaved = saved && persistedStateMatches(saved, bundle.reviewMap.bundleId, fingerprint); if (matchingSaved) { statusText('Restoring review…'); await restoreSaved(saved); refreshQueue(); } const hadDirty = dirtyBeforeFingerprint; dirtyBeforeFingerprint = false; await renderCurrent(); if (hadDirty && !matchingSaved) await persist(); else if (!matchingSaved) statusText(saved ? 'Ready · saved review belongs to a different ZIP' : 'Ready · local save starts after your first edit'); else statusText(`Restored locally · ${new Date(saved.updatedAt).toLocaleTimeString()}`); } catch (error) { if (generation === loadGeneration) showErrors('Could not open review bundle', errorText(error).split('\n')); } }
+async function loadFile(input) {
+  clearErrors();
+  if (!input) return;
+  if (operationGuard.active) { statusText(operationGuard.active.label); showErrors('Review operation in progress', ['Wait for the current backup or Import ZIP to finish before opening another bundle.']); return; }
+  if (bundle && dirtyBeforeFingerprint) { showErrors('Finish checking saved review before switching bundles', ['Your edits are still waiting for exact source fingerprint verification.']); return; }
+  if (bundle && dirty) {
+    try {
+      statusText('Saving before opening next bundle…');
+      if (!await flushPendingSave()) { showErrors('Cannot switch bundles', ['The latest review edits are not saved.']); return; }
+    } catch (error) {
+      showErrors('Cannot switch bundles', [errorText(error)]);
+      return;
+    }
+  }
+
+  const generation = ++loadGeneration;
+  closeViewer();
+  stopGallery();
+  clearCropDrag();
+  cropSession = null;
+  operationGuard.cancel();
+  releaseResources();
+  bundle = null;
+  indexes = null;
+  bundleFingerprint = null;
+  renderedCaseId = null;
+  dirty = false;
+  dirtyBeforeFingerprint = false;
+  editRevision = 0;
+  lastSavedRevision = 0;
+  $('review-controls').hidden = true;
+  $('review-shell').hidden = true;
+  $('workspace').replaceChildren();
+  $('empty-start').hidden = false;
+  $('batch').textContent = '';
+  $('batch-warning').innerHTML = '';
+  statusText('Opening bundle…');
+
+  try {
+    const loaded = await loadReviewBundle(input);
+    if (generation !== loadGeneration) return;
+    bundle = loaded;
+    rebuildIndexes();
+    filter = $('filter').value;
+    refreshQueue();
+    coverageMode = false;
+    coverageView = 'list';
+    galleryScroll = 0;
+    $('batch').textContent = loaded.reviewMap.batchName;
+    $('batch-warning').innerHTML = loaded.reviewMap.batchWarnings?.length ? `<div class="error-card"><strong>Batch warnings</strong>${warningHtml(loaded.reviewMap.batchWarnings)}</div>` : '';
+    statusText('Checking saved review…');
+
+    const saved = await getSaved(loaded.reviewMap.bundleId);
+    if (generation !== loadGeneration) return;
+    const fingerprint = await fingerprintFile(input);
+    if (generation !== loadGeneration) return;
+    bundleFingerprint = fingerprint;
+    const matchingSaved = saved && persistedStateMatches(saved, bundle.reviewMap.bundleId, fingerprint);
+    if (matchingSaved) {
+      statusText('Restoring review…');
+      await restoreSaved(saved);
+      refreshQueue();
+    }
+
+    const hadDirty = dirtyBeforeFingerprint;
+    dirtyBeforeFingerprint = false;
+    if (hadDirty && !matchingSaved) await persist();
+    if (generation !== loadGeneration) return;
+
+    // Do not expose editing or finalization controls until saves can be fingerprint-bound.
+    $('workspace').innerHTML = '<div class="empty">Preparing review…</div>';
+    $('empty-start').hidden = true;
+    $('review-shell').hidden = false;
+    await renderCurrent();
+    if (generation !== loadGeneration) return;
+    $('review-controls').hidden = false;
+    if (!matchingSaved) statusText(saved ? 'Ready · saved review belongs to a different ZIP' : 'Ready · local save starts after your first edit');
+    else statusText(`Restored locally · ${new Date(saved.updatedAt).toLocaleTimeString()}`);
+  } catch (error) {
+    if (generation === loadGeneration) {
+      $('review-controls').hidden = true;
+      $('review-shell').hidden = true;
+      $('empty-start').hidden = false;
+      const message = error?.name === 'NotReadableError'
+        ? 'Safari could not read the selected ZIP. Make sure it is fully downloaded and stored locally, then choose it again.'
+        : errorText(error);
+      showErrors('Could not open review bundle', message.split('\n'));
+    }
+  }
+}
 
 $('zip-input').onchange = event => loadFile(event.target.files?.[0]); const drop = $('drop'); drop.ondragover = event => { event.preventDefault(); drop.classList.add('drag'); }; drop.ondragleave = () => drop.classList.remove('drag'); drop.ondrop = event => { event.preventDefault(); drop.classList.remove('drag'); loadFile(event.dataTransfer.files?.[0]); };
 function moveCase(delta) { if (coverageMode) return; clearCropDrag(); cropSession = null; if (delta < 0 && index > 0) { index -= 1; selectedSourcePath = null; return renderCurrent(); } else if (delta > 0 && index < visibleCases.length - 1) { index += 1; selectedSourcePath = null; return renderCurrent(); } }

@@ -1,10 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LazyZipArchive, loadReviewBundle, writeStoredZip, exportReviewedBundle, finalizeBundle, readZip
+  LazyZipArchive, loadReviewBundle, writeStoredZip, exportReviewedBundle, finalizeBundle, readZip,
+  readBlobArrayBuffer
 } from '../src/core.js';
 
 const preview = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+
+test('Safari NotReadableError falls back to FileReader for Blob reads', async () => {
+  const originalFileReader = globalThis.FileReader;
+  let nativeReadAttempts = 0;
+  globalThis.FileReader = class MockFileReader {
+    readAsArrayBuffer() {
+      this.result = new Uint8Array([4, 5, 6]).buffer;
+      this.onload?.();
+    }
+  };
+  try {
+    const blob = {
+      async arrayBuffer() {
+        nativeReadAttempts += 1;
+        const error = new Error('The I/O read operation failed.');
+        error.name = 'NotReadableError';
+        throw error;
+      }
+    };
+    assert.deepEqual([...new Uint8Array(await readBlobArrayBuffer(blob))], [4, 5, 6]);
+    assert.equal(nativeReadAttempts, 1);
+  } finally {
+    if (originalFileReader === undefined) delete globalThis.FileReader;
+    else globalThis.FileReader = originalFileReader;
+  }
+});
 
 function fixture() {
   const manifest = {
