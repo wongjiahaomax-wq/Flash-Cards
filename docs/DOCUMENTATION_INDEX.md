@@ -101,6 +101,8 @@ Migration `0031` and current learner/Admin Feedback implementation add Case-leve
 
 Use:
 
+- `EXTERNAL_SOURCE_BANK_INDEXING_PLAN.md` — proposed private, on-demand Drive/Sheets source indexing and local read-only Production reconciliation; independent of the existing importer, not an implemented feature;
+
 - `CONTENT_IMPORT_PACKAGES.md` — strict Import Package v1/resumable import contract;
 - `RESUMABLE_IMPORT_RUNTIME_SAFETY.md` — resumable runtime safety;
 - `IMPORT_PACKAGE_FINAL_PREVIEW_AND_HISTORY_CLEANUP_PLAN.md` — historical PR #167 implementation plan; executable behavior now lives in the importer, Admin route, and tests;
